@@ -160,6 +160,18 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 .modal-back{position:fixed;inset:0;background:rgba(20,34,26,.5);backdrop-filter:blur(3px);z-index:100;display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;overflow-y:auto}
 .modal{background:var(--surface);border-radius:18px;width:100%;max-width:720px;box-shadow:var(--sh-lg);animation:pop .18s ease}
 .modal.wide{max-width:920px}
+.modal.xl{max-width:1180px}
+.estim-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.estim-point{border:1.5px solid var(--line);border-radius:12px;padding:14px 16px;background:#FAF8F3}
+.estim-point .pt-num{font-family:Sora;font-weight:800;color:var(--field);font-size:14px;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.estim-point .pt-num .n{background:var(--growth);color:#fff;width:24px;height:24px;border-radius:7px;display:grid;place-items:center;font-size:12.5px;flex:none}
+.estim-point .mf{margin-bottom:0}
+.estim-point .mf label{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:700;display:block;margin-bottom:4px}
+.estim-point .mf input{width:100%;padding:9px 10px;border:1.5px solid var(--line);border-radius:8px;font-size:14.5px;background:#fff}
+.estim-point .mf input:focus{outline:none;border-color:var(--growth);box-shadow:0 0 0 3px rgba(64,145,108,.15)}
+.tbl.mini th,.tbl.mini td{padding:6px 8px;font-size:12.5px}
+.tbl.mini input{width:100%;padding:5px 6px;border:1.5px solid var(--line);border-radius:6px;font-size:12.5px}
+.tbl.mini input:focus{outline:none;border-color:var(--growth);box-shadow:0 0 0 3px rgba(64,145,108,.15)}
 @keyframes pop{from{transform:translateY(12px);opacity:0}to{transform:translateY(0);opacity:1}}
 .modal-h{padding:20px 24px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px}
 .modal-h h3{font-size:19px;font-weight:700}
@@ -271,8 +283,9 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
   .tbl th,.tbl td{padding:9px 11px;font-size:13px}
   .tbl th{position:static}
   .modal-back{padding:0}
-  .modal{border-radius:16px 16px 0 0;max-width:100%;min-height:100vh;margin-top:auto}
+  .modal,.modal.wide,.modal.xl{border-radius:16px 16px 0 0;max-width:100%;min-height:100vh;margin-top:auto}
   .modal-b{max-height:none}
+  .estim-grid{grid-template-columns:1fr}
   .grid2,.grid3{grid-template-columns:1fr}
   .modal-f{position:sticky;bottom:0;background:#fff;flex-wrap:wrap}
   .modal-f .btn{flex:1 1 auto}
@@ -360,7 +373,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
    usar el modo demo con los datos ya cargados.
    ============================================================ */
 const CONFIG = {
-  API_URL: 'https://script.google.com/macros/s/AKfycbzwluRnnDFAliA7OtURp9mz0hhN7LjHq8EnVzmPrtGSYUkcJbNbhYUlqj7y5g7Rkxgaug/exec', 
+  API_URL: 'https://script.google.com/macros/s/AKfycbx_GiOOBBtqU8CY-YGWE4SOYCDoUtx3hqVm5vcQgjff_x_sC-gBGEb71ZVvHSwrnXNFPA/exec', 
   BRAND: {
     name: 'Finagro',               // ← nombre de tu empresa / proyecto
     tagline: 'Gestion de Productores',
@@ -375,7 +388,7 @@ const SEED = {"usuarios": [{"Email": "Carlos", "Nombre": "Carlos Torres", "Rol":
 /* ======================= ESTADO ======================= */
 const S = {
   user:null, view:'dashboard',
-  DB:{ usuarios:[], insumos:[], productores:[], bitacora:[], entregas:[], mensajes:[], solicitudes:[], auditoria:[] },
+  DB:{ usuarios:[], insumos:[], productores:[], bitacora:[], entregas:[], mensajes:[], solicitudes:[], auditoria:[], estimaciones:[] },
   online:false,
   filt:{ prodSearch:'', prodTec:'', prodEstado:'' },
   detailTab:'info', detailId:null
@@ -403,15 +416,15 @@ function sameUser(a,b){ if(!a||!b)return false; return String(a).trim().toLowerC
 /* ======================= CAPA DE DATOS ======================= */
 const API = {
   async bootstrap(){
-    if(!CONFIG.API_URL){ S.DB = JSON.parse(JSON.stringify(SEED)); S.online=false; return; }
+    if(!CONFIG.API_URL){ S.DB = JSON.parse(JSON.stringify(SEED)); S.DB.estimaciones=S.DB.estimaciones||[]; S.online=false; return; }
     try{
       const r = await fetch(CONFIG.API_URL+'?action=bootstrap');
       const j = await r.json();
       S.DB = { usuarios:j.usuarios||[], insumos:j.insumos||[], productores:j.productores||[],
                bitacora:j.bitacora||[], entregas:j.entregas||[], mensajes:j.mensajes||[],
-               solicitudes:j.solicitudes||[], auditoria:j.auditoria||[] };
+               solicitudes:j.solicitudes||[], auditoria:j.auditoria||[], estimaciones:j.estimaciones||[] };
       S.online=true;
-    }catch(e){ console.error(e); S.DB=JSON.parse(JSON.stringify(SEED)); S.online=false; toast('Sin conexión al servidor — modo demo',true); }
+    }catch(e){ console.error(e); S.DB=JSON.parse(JSON.stringify(SEED)); S.DB.estimaciones=S.DB.estimaciones||[]; S.online=false; toast('Sin conexión al servidor — modo demo',true); }
   },
   async post(payload){
     if(!CONFIG.API_URL) return {ok:true, demo:true};
@@ -505,6 +518,7 @@ const NAV = [
   {id:'calendario',ic:'📅',t:'Calendario de siembra',roles:['Admin','Tecnico']},
   {id:'bitacora',ic:'📝',t:'Bitácora de visitas',roles:['Admin','Tecnico']},
   {id:'entregas',ic:'📦',t:'Entrega de insumos',roles:['Admin','Tecnico']},
+  {id:'estimaciones',ic:'🌽',t:'Estimación de rendimiento',roles:['Admin','Tecnico']},
   {id:'mensajes',ic:'✉️',t:'Mensajes',roles:['Admin','Tecnico'],badge:()=>unreadMsgsFor(S.user).length},
   {id:'solicitudes',ic:'🔁',t:'Solicitudes de cambio',roles:['Admin','Tecnico'],badge:()=>isAdmin()?pendingSolicitudes().length:0},
   {sep:'Administración'},
@@ -513,7 +527,7 @@ const NAV = [
   {id:'usuarios',ic:'👥',t:'Usuarios',roles:['Admin']},
   {id:'auditoria',ic:'🕓',t:'Auditoría',roles:['Admin']},
 ];
-const TITLES={dashboard:'Panel',productores:'Productores',calendario:'Calendario de siembra',bitacora:'Bitácora de visitas',entregas:'Entrega de insumos',mensajes:'Mensajes',solicitudes:'Solicitudes de cambio',reportes:'Reportes y KPIs',insumos:'Inventario de insumos',usuarios:'Usuarios',auditoria:'Auditoría'};
+const TITLES={dashboard:'Panel',productores:'Productores',calendario:'Calendario de siembra',bitacora:'Bitácora de visitas',entregas:'Entrega de insumos',estimaciones:'Estimación de rendimiento',mensajes:'Mensajes',solicitudes:'Solicitudes de cambio',reportes:'Reportes y KPIs',insumos:'Inventario de insumos',usuarios:'Usuarios',auditoria:'Auditoría'};
 
 function renderNav(){
   const nav=$('#nav'); nav.innerHTML='';
@@ -535,7 +549,7 @@ function renderView(){
   $('#pageCrumb').textContent = isAdmin()?'Vista administrador · todos los técnicos':'Vista técnico · '+S.user.Nombre;
   const v=$('#view');
   const map={dashboard:viewDashboard,productores:viewProductores,calendario:viewCalendario,bitacora:viewBitacora,
-    entregas:viewEntregas,mensajes:viewMensajes,solicitudes:viewSolicitudes,reportes:viewReportes,
+    entregas:viewEntregas,estimaciones:viewEstimaciones,mensajes:viewMensajes,solicitudes:viewSolicitudes,reportes:viewReportes,
     insumos:viewInsumos,usuarios:viewUsuarios,auditoria:viewAuditoria};
   v.innerHTML=(map[S.view]||viewDashboard)();
   wireView();
@@ -670,8 +684,8 @@ function openProducer(id){ S.detailId=id; S.detailTab='info'; renderModal(produc
 function producerDetailModal(){
   const p=producerById(S.detailId); if(!p)return '';
   const meta=num(p.Hectareas),semb=num(p.Hectareas_Sembradas),av=pct(semb,meta),falta=Math.max(0,meta-semb);
-  const tabs=['info','calendario','insumos','bitacora'];
-  const tabLab={info:'Ficha',calendario:'Calendario',insumos:'Insumos entregados',bitacora:'Bitácora'};
+  const tabs=['info','calendario','insumos','bitacora','rendimiento'];
+  const tabLab={info:'Ficha',calendario:'Calendario',insumos:'Insumos entregados',bitacora:'Bitácora',rendimiento:'Rendimiento'};
   let body='';
   if(S.detailTab==='info'){
     body=`<div class="grid2">
@@ -717,6 +731,25 @@ function producerDetailModal(){
     ent.forEach(e=>body+=`<tr><td>${fmtDT(e.Fecha)}</td><td>${esc(e.Tipo_Insumo)}</td><td class="num">${fmt(e.Cantidad)}</td><td>${esc(e['Codigo de Entrega']||'—')}</td></tr>`);
     if(!ent.length)body+=`<tr><td colspan="4" class="empty">Sin entregas registradas.</td></tr>`;
     body+=`</tbody></table></div>`;
+  } else if(S.detailTab==='rendimiento'){
+    const est=S.DB.estimaciones.filter(e=>String(e.ID_Productor)===String(p.ID)).sort((a,b)=>(parseD(b.Fecha)||0)-(parseD(a.Fecha)||0));
+    body=`<div style="margin-bottom:12px"><button class="btn btn-gold btn-sm" data-new-estim="${esc(p.ID)}">＋ Nueva estimación</button></div>`;
+    if(est.length){
+      const last=est[0];
+      body+=`<div class="kpi-grid" style="margin-bottom:14px">
+        <div class="kpi gold"><div class="lab">Último rendimiento seco</div><div class="val">${last.Rendimiento_Seco_KgHa!=null?fmt(last.Rendimiento_Seco_KgHa):'—'} <small>kg/ha</small></div></div>
+        <div class="kpi"><div class="lab">Rendimiento húmedo</div><div class="val">${fmt(last.Rendimiento_Humedo_KgHa)} <small>kg/ha</small></div></div>
+        <div class="kpi info"><div class="lab">% Humedad al muestreo</div><div class="val">${last.Humedad_Grano!=null?fmt(last.Humedad_Grano):'—'}<small>%</small></div></div>
+      </div>`;
+      body+=`<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Lote</th><th>Dist. hileras</th><th>%Hum</th><th class="num">Húmedo kg/ha</th><th class="num">Seco kg/ha</th><th></th></tr></thead><tbody>`;
+      est.forEach(e=>{ body+=`<tr><td>${fmtD(e.Fecha)}</td><td>${esc(e.Lote||'—')}</td><td>${fmt(e.Distancia_Hileras)} m</td>
+        <td>${e.Humedad_Grano!=null?fmt(e.Humedad_Grano)+'%':'—'}</td><td class="num">${fmt(e.Rendimiento_Humedo_KgHa)}</td>
+        <td class="num"><b>${e.Rendimiento_Seco_KgHa!=null?fmt(e.Rendimiento_Seco_KgHa):'—'}</b></td>
+        <td><button class="btn btn-ghost btn-sm" data-view-estim="${esc(e.ID)}">Detallado</button></td></tr>`; });
+      body+=`</tbody></table></div>`;
+    } else {
+      body+=`<div class="empty"><div class="big">🌽</div><h4>Sin estimaciones</h4><p>Registra el primer muestreo de rendimiento para este productor.</p></div>`;
+    }
   } else {
     const bit=S.DB.bitacora.filter(b=>String(b.ID_Productor)===String(p.ID)).sort((a,b)=>(parseD(b.Fecha)||0)-(parseD(a.Fecha)||0));
     body=`<div style="margin-bottom:12px"><button class="btn btn-primary btn-sm" data-new-bit="${esc(p.ID)}">＋ Nueva visita</button></div>`;
@@ -790,6 +823,236 @@ function viewEntregas(){
     html+=`<tr><td>${fmtDT(e.Fecha)}</td><td>${esc(e['Codigo de Entrega']||'—')}</td><td>${esc(p?p.Nombre:e.ID_Productor)}</td>
       <td><span class="chip ${/gasoil/i.test(e.Tipo_Insumo)?'gold':'green'}">${esc(e.Tipo_Insumo)}</span></td><td class="num">${fmt(e.Cantidad)}</td>${isAdmin()?`<td>${esc(e.Tecnico_Email||'—')}</td>`:''}</tr>`; });
   if(!list.length)html+=`<tr><td colspan="6" class="empty"><div class="big">📦</div><h4>Sin entregas</h4></td></tr>`;
+  html+=`</tbody></table></div></div>`;
+  return html;
+}
+
+/* ---------- ESTIMACIÓN DE RENDIMIENTO ---------- */
+/* Réplica exacta de las fórmulas de la hoja "Estimaciones de Cosecha":
+   FactorHileras = 100/Distancia ; PoblaciónX/Ha = MazorcasProm*10*FactorHileras
+   Parcial1=(PobComercial*PesoGrande)/1000 ; Parcial2=(PobPequena*PesoPequena)/1000
+   Húmedo=Parcial1+Parcial2 ; FactorCorrección=(100-%Humedad)/88 ; Seco=Húmedo*FactorCorrección
+   La "Variante de peso por mazorca" (hileras/granos por categoría) es el registro de referencia
+   de la hoja "Variante de Mazorcas" — no tiene fórmula que derive el peso en gramos, así que se
+   guarda como dato de respaldo junto al peso (que se pesa con balanza). */
+function calcRendimiento({comProm,peqProm,pesoPeq,pesoGde,dist,hum}){
+  dist=num(dist); pesoPeq=num(pesoPeq); pesoGde=num(pesoGde); comProm=num(comProm); peqProm=num(peqProm);
+  if(!dist||(!pesoPeq&&!pesoGde)) return null;
+  const factorHileras=100/dist;
+  const popCom=comProm*10*factorHileras;
+  const popPeq=peqProm*10*factorHileras;
+  const parcial1=(popCom*pesoGde)/1000;
+  const parcial2=(popPeq*pesoPeq)/1000;
+  const humedo=parcial1+parcial2;
+  const humOk=hum!==''&&hum!=null&&!isNaN(hum);
+  const factorCorr=humOk?(100-num(hum))/88:null;
+  const seco=factorCorr!=null?humedo*factorCorr:null;
+  return {factorHileras,popCom,popPeq,parcial1,parcial2,humedo,factorCorr,seco};
+}
+function readMuestras(root){
+  const byI={};
+  root.querySelectorAll('.mIn').forEach(inp=>{ const i=inp.getAttribute('data-i'), f=inp.getAttribute('data-f');
+    byI[i]=byI[i]||{}; byI[i][f]=num(inp.value); });
+  const points=[1,2,3,4,5,6,7,8].map(i=>({
+    plantas:(byI[i]&&byI[i].plantas)||0, com:(byI[i]&&byI[i].com)||0, peq:(byI[i]&&byI[i].peq)||0,
+    horras:(byI[i]&&byI[i].horras)||0, dobles:(byI[i]&&byI[i].dobles)||0, triples:(byI[i]&&byI[i].triples)||0, saltos:(byI[i]&&byI[i].saltos)||0 }));
+  const n=points.length; const avg=f=>points.reduce((s,p)=>s+p[f],0)/n;
+  return {points,plantasProm:avg('plantas'),comProm:avg('com'),peqProm:avg('peq'),horrasProm:avg('horras'),
+    doblesProm:avg('dobles'),triplesProm:avg('triples'),saltosProm:avg('saltos')};
+}
+function readVariante(root){
+  const out={};
+  ['peq','gde','med'].forEach(cat=>{
+    const byI={};
+    root.querySelectorAll(`.vIn[data-cat="${cat}"]`).forEach(inp=>{ const i=inp.getAttribute('data-i'), f=inp.getAttribute('data-f');
+      byI[i]=byI[i]||{}; byI[i][f]=num(inp.value); });
+    const points=[1,2,3,4,5,6,7,8].map(i=>({hileras:(byI[i]&&byI[i].hileras)||0,granos:(byI[i]&&byI[i].granos)||0}));
+    const filled=points.filter(p=>p.hileras||p.granos); const n=filled.length;
+    out[cat]={points,hilerasProm:n?filled.reduce((s,p)=>s+p.hileras,0)/n:0,granosProm:n?filled.reduce((s,p)=>s+p.granos,0)/n:0};
+  });
+  return out;
+}
+function updateVariantePreview(root){
+  ['peq','gde','med'].forEach(cat=>{
+    const byI={};
+    root.querySelectorAll(`.vIn[data-cat="${cat}"]`).forEach(inp=>{ const i=inp.getAttribute('data-i'), f=inp.getAttribute('data-f');
+      byI[i]=byI[i]||{}; byI[i][f]=num(inp.value); });
+    const points=Object.values(byI); const filled=points.filter(p=>p.hileras||p.granos); const n=filled.length;
+    const hilProm=n?filled.reduce((s,p)=>s+(p.hileras||0),0)/n:null;
+    const graProm=n?filled.reduce((s,p)=>s+(p.granos||0),0)/n:null;
+    const elH=$('#v'+cat+'HilProm'), elG=$('#v'+cat+'GraProm');
+    if(elH)elH.textContent=hilProm!=null?fmt(hilProm):'—';
+    if(elG)elG.textContent=graProm!=null?fmt(graProm):'—';
+  });
+}
+function updateEstimPreview(){
+  const root=$('#modalRoot'); const prev=$('#rPreview'); if(!prev)return;
+  updateVariantePreview(root);
+  const m=readMuestras(root);
+  const r=calcRendimiento({comProm:m.comProm,peqProm:m.peqProm,pesoPeq:$('#rPesoPeq').value,pesoGde:$('#rPesoGde').value,dist:$('#rDist').value,hum:$('#rHum').value});
+  if(!r){ prev.innerHTML='<span style="color:var(--muted)">Completa distancia entre hileras, pesos de mazorca y al menos un punto de muestreo para ver el cálculo.</span>'; return; }
+  prev.innerHTML=`<div class="kpi-grid">
+    <div class="kpi"><div class="lab">Población mazorcas com./ha</div><div class="val">${fmt(r.popCom)}</div></div>
+    <div class="kpi"><div class="lab">Población mazorcas peq./ha</div><div class="val">${fmt(r.popPeq)}</div></div>
+    <div class="kpi info"><div class="lab">Rendimiento húmedo</div><div class="val">${fmt(r.humedo)} <small>kg/ha</small></div></div>
+    <div class="kpi gold"><div class="lab">Rendimiento seco</div><div class="val">${r.seco!=null?fmt(r.seco):'—'} <small>kg/ha</small></div></div>
+  </div>${r.seco==null?'<div style="font-size:12.5px;color:var(--muted);margin-top:8px">Ingresa el % de humedad del grano para obtener el rendimiento en seco.</div>':''}`;
+}
+function varianteBlock(catKey,label,defaultCoef,coefVal,existCat){
+  const rows=[1,2,3,4,5,6,7,8].map(i=>{
+    const pt=existCat&&existCat.points&&existCat.points[i-1]?existCat.points[i-1]:{};
+    return `<tr><td style="text-align:center;color:var(--faint);font-weight:600">${i}</td>
+      <td><input class="vIn" data-cat="${catKey}" data-i="${i}" data-f="hileras" type="number" min="0" step="1" value="${pt.hileras||''}"></td>
+      <td><input class="vIn" data-cat="${catKey}" data-i="${i}" data-f="granos" type="number" min="0" step="1" value="${pt.granos||''}"></td></tr>`;
+  }).join('');
+  const coef=(coefVal!=null&&coefVal!=='')?coefVal:defaultCoef;
+  return `<div class="card" style="padding:14px 16px">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+      <div style="font-weight:700">${label}</div>
+      <input id="rCoef${catKey}" type="number" step="0.01" value="${coef}" title="Coeficiente" style="width:64px;text-align:center;padding:5px 6px;border:1.5px solid var(--line);border-radius:7px;font-size:13px">
+    </div>
+    <div class="tbl-wrap"><table class="tbl mini"><thead><tr><th>#</th><th>Hileras</th><th>Granos</th></tr></thead>
+    <tbody>${rows}</tbody>
+    <tfoot><tr style="font-weight:700;background:#FAF8F3"><td>Prom.</td><td id="v${catKey}HilProm">—</td><td id="v${catKey}GraProm">—</td></tr></tfoot>
+    </table></div></div>`;
+}
+function formEstimacion(prodId,estimId){
+  const editing=!!estimId;
+  const existing=editing?S.DB.estimaciones.find(x=>String(x.ID)===String(estimId)):null;
+  const useProdId=editing?(existing?existing.ID_Productor:prodId):prodId;
+  const prods=isAdmin()?S.DB.productores:myProducers();
+  const p=useProdId?producerById(useProdId):null;
+  let existPoints=null,existVariante={};
+  if(existing){
+    try{existPoints=JSON.parse(existing.Muestras_JSON||'[]');}catch(e){existPoints=null;}
+    try{existVariante=JSON.parse(existing.Variante_JSON||'{}');}catch(e){existVariante={};}
+  }
+  const pv=(i,f)=>(existPoints&&existPoints[i-1]&&existPoints[i-1][f])?existPoints[i-1][f]:'';
+  const points=[1,2,3,4,5,6,7,8].map(i=>`<div class="estim-point">
+    <div class="pt-num"><span class="n">${i}</span> Punto ${i}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 12px">
+      <div class="mf"><label>N° Plantas</label><input class="mIn" data-i="${i}" data-f="plantas" type="number" min="0" step="1" inputmode="numeric" value="${pv(i,'plantas')}"></div>
+      <div class="mf"><label>Mazorcas com.</label><input class="mIn" data-i="${i}" data-f="com" type="number" min="0" step="1" inputmode="numeric" value="${pv(i,'com')}"></div>
+      <div class="mf"><label>Mazorcas peq.</label><input class="mIn" data-i="${i}" data-f="peq" type="number" min="0" step="1" inputmode="numeric" value="${pv(i,'peq')}"></div>
+      <div class="mf"><label>Horras</label><input class="mIn" data-i="${i}" data-f="horras" type="number" min="0" step="1" inputmode="numeric" value="${pv(i,'horras')}"></div>
+      <div class="mf"><label>Dobles</label><input class="mIn" data-i="${i}" data-f="dobles" type="number" min="0" step="1" inputmode="numeric" value="${pv(i,'dobles')}"></div>
+      <div class="mf"><label>Triples</label><input class="mIn" data-i="${i}" data-f="triples" type="number" min="0" step="1" inputmode="numeric" value="${pv(i,'triples')}"></div>
+      <div class="mf" style="grid-column:1/-1"><label>Saltos</label><input class="mIn" data-i="${i}" data-f="saltos" type="number" min="0" step="1" inputmode="numeric" value="${pv(i,'saltos')}"></div>
+    </div></div>`).join('');
+  const body=`<div class="grid2">
+    <div class="field"><label>Productor</label><select id="rProd" ${editing?'disabled':''}>${prods.map(x=>`<option ${String(x.ID)===String(useProdId)?'selected':''} value="${esc(x.ID)}">${esc(x.Nombre)}</option>`).join('')}</select></div>
+    <div class="field"><label>Fecha</label><input id="rFecha" type="date" value="${existing?String(existing.Fecha||'').slice(0,10):todayISO()}"></div>
+  </div>
+  <div class="grid3">
+    <div class="field"><label>Distancia entre hileras (m)</label><input id="rDist" type="number" step="0.01" value="${existing?existing.Distancia_Hileras:'0.80'}"></div>
+    <div class="field"><label>% Humedad del grano</label><input id="rHum" type="number" step="0.1" placeholder="Ej: 18" value="${existing&&existing.Humedad_Grano!=null?existing.Humedad_Grano:''}"></div>
+    <div class="field"><label>Lote / Sector muestreado</label><input id="rLote" value="${esc(existing?existing.Lote:(p?.Lote||''))}" placeholder="Opcional"></div>
+  </div>
+  <div style="font-weight:700;margin:20px 0 4px;font-size:15px">Variante de peso por mazorca</div>
+  <div style="font-size:12.5px;color:var(--muted);margin-bottom:12px">Registra hileras y granos de hasta 8 mazorcas por categoría (igual que en tu planilla) — te sirve de referencia al pesar y llenar los campos de abajo.</div>
+  <div class="grid3">
+    ${varianteBlock('peq','Pequeña',0.20,existing?existing.Coef_Pequena:null,existVariante.peq)}
+    ${varianteBlock('gde','Grande',0.25,existing?existing.Coef_Grande:null,existVariante.gde)}
+    ${varianteBlock('med','Mediana',0.55,existing?existing.Coef_Mediana:null,existVariante.med)}
+  </div>
+  <div class="grid2" style="margin-top:16px">
+    <div class="field"><label>Peso promedio mazorca pequeña (g)</label><input id="rPesoPeq" type="number" step="0.1" placeholder="Ej: 72.85" value="${existing?existing.Peso_Mazorca_Pequena:''}"></div>
+    <div class="field"><label>Peso promedio mazorca grande (g)</label><input id="rPesoGde" type="number" step="0.1" placeholder="Ej: 117" value="${existing?existing.Peso_Mazorca_Grande:''}"></div>
+  </div>
+  <div style="font-weight:700;margin:20px 0 4px;font-size:15px">Muestreo de campo — 8 puntos por lote</div>
+  <div style="font-size:12.5px;color:var(--muted);margin-bottom:12px">Cuenta y anota lo observado en cada uno de los 8 puntos del lote.</div>
+  <div class="estim-grid">${points}</div>
+  <div id="rPreview" class="card" style="margin-top:18px;padding:16px;background:#FAF8F3;border-color:var(--line);position:sticky;bottom:0">Completa los datos para ver el cálculo.</div>`;
+  renderModal({title:editing?'Editar estimación de rendimiento':'Nueva estimación de rendimiento',xl:true,body,
+    footer:`<button class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-gold" id="rSave" data-id="${esc(estimId||'')}">${editing?'Guardar cambios':'Guardar estimación'}</button>`});
+}
+async function saveEstimacion(){
+  const editId=$('#rSave').getAttribute('data-id');
+  const prod=$('#rProd').value, dist=$('#rDist').value, pesoPeq=$('#rPesoPeq').value, pesoGde=$('#rPesoGde').value;
+  if(!prod||!dist||(!pesoPeq&&!pesoGde)){ toast('Completa productor, distancia entre hileras y peso de mazorca',true); return; }
+  const root=$('#modalRoot');
+  const m=readMuestras(root);
+  const v=readVariante(root);
+  const r=calcRendimiento({comProm:m.comProm,peqProm:m.peqProm,pesoPeq,pesoGde,dist,hum:$('#rHum').value});
+  const changes={
+    Fecha:$('#rFecha').value,ID_Productor:prod,Tecnico_Email:tecOfProducer(prod)||S.user.Email,
+    Lote:$('#rLote').value,Distancia_Hileras:num(dist),Humedad_Grano:$('#rHum').value?num($('#rHum').value):null,
+    Peso_Mazorca_Pequena:num(pesoPeq),Peso_Mazorca_Grande:num(pesoGde),
+    N_Plantas_Prom:m.plantasProm,Mazorcas_Comerciales_Prom:m.comProm,Mazorcas_Pequenas_Prom:m.peqProm,
+    Horras_Prom:m.horrasProm,Dobles_Prom:m.doblesProm,Triples_Prom:m.triplesProm,Saltos_Prom:m.saltosProm,
+    Poblacion_Comerciales_Ha:r?r.popCom:null,Poblacion_Pequenas_Ha:r?r.popPeq:null,
+    Rendimiento_Humedo_KgHa:r?r.humedo:null,Factor_Correccion:r?r.factorCorr:null,Rendimiento_Seco_KgHa:r?r.seco:null,
+    Coef_Pequena:num($('#rCoefpeq').value),Coef_Grande:num($('#rCoefgde').value),Coef_Mediana:num($('#rCoefmed').value),
+    Muestras_JSON:JSON.stringify(m.points),Variante_JSON:JSON.stringify(v),
+    Usuario:S.user.Email};
+  if(editId){ await update('estimaciones','ID',editId,changes); toast('Estimación actualizada'); }
+  else{ await append('estimaciones',{ID:newId(),...changes}); toast('Estimación guardada'); }
+  closeModal();renderView();
+}
+function estimDetailModal(id){
+  const e=S.DB.estimaciones.find(x=>String(x.ID)===String(id)); if(!e)return;
+  const p=producerById(e.ID_Productor);
+  let points=[]; try{points=JSON.parse(e.Muestras_JSON||'[]');}catch(err){}
+  let variante={}; try{variante=JSON.parse(e.Variante_JSON||'{}');}catch(err){}
+  const r=calcRendimiento({comProm:e.Mazorcas_Comerciales_Prom,peqProm:e.Mazorcas_Pequenas_Prom,pesoPeq:e.Peso_Mazorca_Pequena,pesoGde:e.Peso_Mazorca_Grande,dist:e.Distancia_Hileras,hum:e.Humedad_Grano});
+  let body=`<div class="kpi-grid" style="margin-bottom:16px">
+    <div class="kpi"><div class="lab">Productor</div><div class="val" style="font-size:16px">${esc(p?p.Nombre:e.ID_Productor)}</div></div>
+    <div class="kpi"><div class="lab">Fecha</div><div class="val" style="font-size:16px">${fmtD(e.Fecha)}</div></div>
+    <div class="kpi info"><div class="lab">Lote</div><div class="val" style="font-size:16px">${esc(e.Lote||'—')}</div></div>
+  </div>`;
+  if(points.length){
+    body+=`<div style="font-weight:700;margin-bottom:8px">Muestreo de campo (8 puntos)</div>
+    <div class="tbl-wrap" style="margin-bottom:18px"><table class="tbl"><thead><tr><th>Punto</th><th>N° Plantas</th><th>Mazorcas com.</th><th>Mazorcas peq.</th><th>Horras</th><th>Dobles</th><th>Triples</th><th>Saltos</th></tr></thead><tbody>`;
+    points.forEach((pt,i)=>{ body+=`<tr><td>#${i+1}</td><td>${fmt(pt.plantas)}</td><td>${fmt(pt.com)}</td><td>${fmt(pt.peq)}</td><td>${fmt(pt.horras)}</td><td>${fmt(pt.dobles)}</td><td>${fmt(pt.triples)}</td><td>${fmt(pt.saltos)}</td></tr>`; });
+    body+=`<tr style="font-weight:700;background:#FAF8F3"><td>Prom.</td><td>${fmt(e.N_Plantas_Prom)}</td><td>${fmt(e.Mazorcas_Comerciales_Prom)}</td><td>${fmt(e.Mazorcas_Pequenas_Prom)}</td><td>${fmt(e.Horras_Prom)}</td><td>${fmt(e.Dobles_Prom)}</td><td>${fmt(e.Triples_Prom)}</td><td>${fmt(e.Saltos_Prom)}</td></tr>`;
+    body+=`</tbody></table></div>`;
+  }
+  body+=`<div style="font-weight:700;margin-bottom:8px">Variante de peso por mazorca</div><div class="grid3" style="margin-bottom:18px">`;
+  [['peq','Pequeña',e.Coef_Pequena],['gde','Grande',e.Coef_Grande],['med','Mediana',e.Coef_Mediana]].forEach(([k,lab,coef])=>{
+    const cat=variante[k]||{points:[],hilerasProm:0,granosProm:0};
+    body+=`<div class="card" style="padding:12px 14px"><div style="font-weight:700;margin-bottom:6px">${lab}${coef?` <span style="font-weight:400;color:var(--muted);font-size:12px">· coef ${fmt(coef)}</span>`:''}</div>
+    <table class="tbl mini"><thead><tr><th>#</th><th>Hil.</th><th>Gr.</th></tr></thead><tbody>
+    ${(cat.points||[]).map((pt,i)=>`<tr><td>${i+1}</td><td>${pt.hileras||'—'}</td><td>${pt.granos||'—'}</td></tr>`).join('')}
+    </tbody><tfoot><tr style="font-weight:700"><td>Prom</td><td>${fmt(cat.hilerasProm||0)}</td><td>${fmt(cat.granosProm||0)}</td></tr></tfoot></table></div>`;
+  });
+  body+=`</div>`;
+  body+=`<div style="font-weight:700;margin-bottom:8px">Cómo se llegó al resultado</div>
+  <div class="tbl-wrap"><table class="tbl"><tbody>
+    <tr><td>Distancia entre hileras</td><td class="num">${fmt(e.Distancia_Hileras)} m</td></tr>
+    <tr><td>Factor de hileras (100 / distancia)</td><td class="num">${r?fmt(r.factorHileras):'—'}</td></tr>
+    <tr><td>Peso mazorca pequeña</td><td class="num">${fmt(e.Peso_Mazorca_Pequena)} g</td></tr>
+    <tr><td>Peso mazorca grande</td><td class="num">${fmt(e.Peso_Mazorca_Grande)} g</td></tr>
+    <tr><td>Población mazorcas comerciales/ha</td><td class="num">${fmt(e.Poblacion_Comerciales_Ha)}</td></tr>
+    <tr><td>Población mazorcas pequeñas/ha</td><td class="num">${fmt(e.Poblacion_Pequenas_Ha)}</td></tr>
+    <tr><td>Rendimiento parcial 1 (com. × peso grande)</td><td class="num">${r?fmt(r.parcial1):'—'} kg</td></tr>
+    <tr><td>Rendimiento parcial 2 (peq. × peso pequeña)</td><td class="num">${r?fmt(r.parcial2):'—'} kg</td></tr>
+    <tr style="font-weight:700"><td>Rendimiento húmedo</td><td class="num">${fmt(e.Rendimiento_Humedo_KgHa)} kg/ha</td></tr>
+    <tr><td>% Humedad del grano</td><td class="num">${e.Humedad_Grano!=null?fmt(e.Humedad_Grano)+'%':'—'}</td></tr>
+    <tr><td>Factor de corrección ((100−%hum)/88)</td><td class="num">${e.Factor_Correccion!=null?fmt(e.Factor_Correccion):'—'}</td></tr>
+    <tr style="font-weight:700;background:#FAF8F3"><td>Rendimiento seco</td><td class="num">${e.Rendimiento_Seco_KgHa!=null?fmt(e.Rendimiento_Seco_KgHa):'—'} kg/ha</td></tr>
+  </tbody></table></div>`;
+  renderModal({title:'Detalle de la estimación',sub:`${esc(p?p.Nombre:e.ID_Productor)} · ${fmtD(e.Fecha)}`,xl:true,body,
+    footer:`<button class="btn btn-ghost" data-close>Cerrar</button><button class="btn btn-primary" data-edit-estim="${esc(e.ID)}">✎ Modificar</button>`});
+}
+function viewEstimaciones(){
+  const list=(isAdmin()?S.DB.estimaciones:S.DB.estimaciones.filter(e=>sameUser(e.Tecnico_Email,S.user.Email)))
+    .slice().sort((a,b)=>(parseD(b.Fecha)||0)-(parseD(a.Fecha)||0));
+  const secos=list.filter(e=>e.Rendimiento_Seco_KgHa!=null).map(e=>num(e.Rendimiento_Seco_KgHa));
+  const prom=secos.length?Math.round(secos.reduce((s,v)=>s+v,0)/secos.length):0;
+  const max=secos.length?Math.round(Math.max(...secos)):0;
+  let html=`<div class="kpi-grid">
+    <div class="kpi field"><div class="lab">Estimaciones registradas</div><div class="val">${list.length}</div></div>
+    <div class="kpi gold"><div class="lab">Rendimiento seco promedio</div><div class="val">${fmt(prom)} <small>kg/ha</small></div></div>
+    <div class="kpi info"><div class="lab">Mejor rendimiento registrado</div><div class="val">${fmt(max)} <small>kg/ha</small></div></div>
+  </div>`;
+  html+=`<div class="toolbar"><div class="spacer"></div><button class="btn btn-gold btn-sm" data-new-estim="">＋ Nueva estimación</button></div>`;
+  html+=`<div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Productor</th><th>Lote</th><th>Dist. hileras</th><th>%Hum</th><th class="num">Húmedo kg/ha</th><th class="num">Seco kg/ha</th>${isAdmin()?'<th>Técnico</th>':''}<th></th></tr></thead><tbody>`;
+  list.slice(0,300).forEach(e=>{ const p=producerById(e.ID_Productor);
+    html+=`<tr><td>${fmtD(e.Fecha)}</td><td><b>${esc(p?p.Nombre:e.ID_Productor)}</b></td><td>${esc(e.Lote||p?.Lote||'—')}</td>
+      <td>${fmt(e.Distancia_Hileras)} m</td><td>${e.Humedad_Grano!=null?fmt(e.Humedad_Grano)+'%':'—'}</td>
+      <td class="num">${fmt(e.Rendimiento_Humedo_KgHa)}</td><td class="num"><b>${e.Rendimiento_Seco_KgHa!=null?fmt(e.Rendimiento_Seco_KgHa):'—'}</b></td>
+      ${isAdmin()?`<td>${esc(e.Tecnico_Email||'—')}</td>`:''}<td><button class="btn btn-ghost btn-sm" data-view-estim="${esc(e.ID)}">Detallado</button></td></tr>`; });
+  if(!list.length)html+=`<tr><td colspan="9" class="empty"><div class="big">🌽</div><h4>Sin estimaciones registradas</h4><p>Registra el primer muestreo de rendimiento.</p></td></tr>`;
   html+=`</tbody></table></div></div>`;
   return html;
 }
@@ -925,8 +1188,8 @@ function viewAuditoria(){
 /* ======================= MODALES / FORMULARIOS ======================= */
 function renderModal(cfg){
   if(!cfg){ $('#modalRoot').innerHTML=''; return; }
-  const {title,sub,body,footer,wide,tabsHtml}=cfg;
-  $('#modalRoot').innerHTML=`<div class="modal-back" data-back><div class="modal ${wide?'wide':''}">
+  const {title,sub,body,footer,wide,xl,tabsHtml}=cfg;
+  $('#modalRoot').innerHTML=`<div class="modal-back" data-back><div class="modal ${wide?'wide':''} ${xl?'xl':''}">
     <div class="modal-h"><div><h3>${title}</h3>${sub?`<div style="font-size:13px;color:var(--muted)">${sub}</div>`:''}</div><button class="x" data-close>×</button></div>
     <div class="modal-b">${tabsHtml||''}${body}</div>
     ${footer?`<div class="modal-f">${footer}</div>`:''}
@@ -993,6 +1256,8 @@ function wireView(){
   $('#view').querySelectorAll('[data-new-prod]').forEach(e=>e.onclick=()=>formProductor(null));
   $('#view').querySelectorAll('[data-new-bit]').forEach(e=>e.onclick=()=>formBitacora(e.getAttribute('data-new-bit')||''));
   $('#view').querySelectorAll('[data-new-entrega]').forEach(e=>e.onclick=()=>formEntrega(e.getAttribute('data-new-entrega')||''));
+  $('#view').querySelectorAll('[data-new-estim]').forEach(e=>e.onclick=()=>formEstimacion(e.getAttribute('data-new-estim')||''));
+  $('#view').querySelectorAll('[data-view-estim]').forEach(e=>e.onclick=()=>estimDetailModal(e.getAttribute('data-view-estim')));
   $('#view').querySelectorAll('[data-pdf-prod]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();pdfProducer(e.getAttribute('data-pdf-prod'));});
   $('#view').querySelectorAll('[data-pdf-tec]').forEach(e=>e.onclick=()=>pdfTecnico(e.getAttribute('data-pdf-tec')));
   $('#view').querySelectorAll('[data-pdf-project]').forEach(e=>e.onclick=()=>pdfProject());
@@ -1017,10 +1282,18 @@ function wireModal(){
   root.querySelectorAll('[data-edit-prod]').forEach(e=>e.onclick=()=>formProductor(e.getAttribute('data-edit-prod')));
   root.querySelectorAll('[data-new-bit]').forEach(e=>e.onclick=()=>formBitacora(e.getAttribute('data-new-bit')));
   root.querySelectorAll('[data-new-entrega]').forEach(e=>e.onclick=()=>formEntrega(e.getAttribute('data-new-entrega')));
+  root.querySelectorAll('[data-new-estim]').forEach(e=>e.onclick=()=>formEstimacion(e.getAttribute('data-new-estim')));
+  root.querySelectorAll('[data-view-estim]').forEach(e=>e.onclick=()=>estimDetailModal(e.getAttribute('data-view-estim')));
+  root.querySelectorAll('[data-edit-estim]').forEach(e=>e.onclick=()=>formEstimacion(null,e.getAttribute('data-edit-estim')));
   root.querySelectorAll('[data-pdf-prod]').forEach(e=>e.onclick=()=>pdfProducer(e.getAttribute('data-pdf-prod')));
   $('#eSave') && ($('#eSave').onclick=saveEntrega);
   $('#bSave') && ($('#bSave').onclick=saveBitacora);
   $('#pSave') && ($('#pSave').onclick=saveProductor);
+  $('#rSave') && ($('#rSave').onclick=saveEstimacion);
+  if($('#rPreview')){
+    root.querySelectorAll('#rDist,#rHum,#rPesoPeq,#rPesoGde,.mIn,.vIn').forEach(inp=>inp.oninput=updateEstimPreview);
+    updateEstimPreview();
+  }
 }
 
 /* ---------- Acciones de guardado ---------- */
@@ -1190,6 +1463,14 @@ function pdfProducer(id){ if(!pdfReady())return; const p=producerById(id); if(!p
     head:[['Fecha','Insumo','Cantidad','Codigo']],
     body: ent.length?ent.map(e=>[fmtD(e.Fecha),String(e.Tipo_Insumo||''),fmt(e.Cantidad),String(e['Codigo de Entrega']||'—')]):[['—','Sin entregas','','']]});
   y=doc.lastAutoTable.finalY+18;
+  const est=S.DB.estimaciones.filter(e=>String(e.ID_Productor)===String(p.ID)).sort((a,b)=>(parseD(b.Fecha)||0)-(parseD(a.Fecha)||0));
+  if(est.length){
+    y=pdfSection(doc,y,'Estimacion de rendimiento ('+est.length+')');
+    doc.autoTable({startY:y,theme:'striped',headStyles:PHEAD(),bodyStyles:{fontSize:8.5},styles:{cellPadding:4},margin:{left:40,right:40},
+      head:[['Fecha','Lote','Dist. hileras','% Hum','Humedo Kg/Ha','Seco Kg/Ha']],
+      body:est.map(e=>[fmtD(e.Fecha),String(e.Lote||'—'),fmt(e.Distancia_Hileras)+' m',e.Humedad_Grano!=null?fmt(e.Humedad_Grano)+'%':'—',fmt(e.Rendimiento_Humedo_KgHa),e.Rendimiento_Seco_KgHa!=null?fmt(e.Rendimiento_Seco_KgHa):'—']) });
+    y=doc.lastAutoTable.finalY+18;
+  }
   const bit=S.DB.bitacora.filter(b=>String(b.ID_Productor)===String(p.ID)).sort((a,b)=>(parseD(b.Fecha)||0)-(parseD(a.Fecha)||0));
   y=pdfSection(doc,y,'Bitacora de visitas ('+bit.length+')');
   doc.autoTable({startY:y,theme:'striped',headStyles:PHEAD(),bodyStyles:{fontSize:8},styles:{cellPadding:4,overflow:'linebreak'},margin:{left:40,right:40},
