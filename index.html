@@ -408,6 +408,10 @@ function fmtD(s){const d=parseD(s);if(!d)return '—';return d.toLocaleDateStrin
 function fmtDT(s){const d=parseD(s);if(!d)return '—';return d.toLocaleDateString('es-VE',{day:'2-digit',month:'short'})+' '+d.toLocaleTimeString('es-VE',{hour:'2-digit',minute:'2-digit'});}
 function daysBetween(a,b){const d1=parseD(a),d2=parseD(b);if(!d1||!d2)return null;return Math.round((d2-d1)/86400000);}
 function initials(n){return (n||'?').split(' ').filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase();}
+function avatarHtml(u,size){ size=size||34;
+  if(u&&u.Foto){ return `<img src="${esc(u.Foto)}" style="width:${size}px;height:${size}px;border-radius:${Math.round(size*0.26)}px;object-fit:cover;display:block" alt="">`; }
+  return `<div class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size*0.4)}px">${esc(initials(u?u.Nombre:''))}</div>`;
+}
 function newId(){return Date.now()+''+Math.floor(Math.random()*1000);}
 
 /* Igualdad flexible de emails/nombres de técnico */
@@ -776,6 +780,9 @@ function viewCalendario(){
     <div class="kpi gold"><div class="lab">Cosechan en ≤30 días</div><div class="val">${soon}</div></div>
     <div class="kpi info"><div class="lab">Ha por sembrar (total)</div><div class="val">${fmt(statsFor(myProducers()).falta)} <small>ha</small></div></div>
   </div>`;
+  html+=`<div class="toolbar"><div class="spacer"></div>
+    <button class="btn btn-ghost btn-sm" data-print-calendario>🖨️ Imprimir</button>
+    <button class="btn btn-gold btn-sm" data-ics-calendario>📅 Descargar calendario (.ics)</button></div>`;
   html+=`<div class="card"><div class="card-h"><h3>Calendario de siembra y cosecha</h3></div><div class="tbl-wrap"><table class="tbl">
     <thead><tr><th>Productor</th><th>Siembra</th><th>Emergencia</th><th>Cosecha est.</th><th>Faltan</th><th class="num">Sembrado / meta</th><th>Estado</th></tr></thead><tbody>`;
   list.forEach(({p,d})=>{
@@ -789,6 +796,48 @@ function viewCalendario(){
   if(!list.length)html+=`<tr><td colspan="7" class="empty"><div class="big">📅</div><h4>Sin fechas registradas</h4></td></tr>`;
   html+=`</tbody></table></div></div>`;
   return html;
+}
+function icsEscape(s){ return String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\n/g,'\\n'); }
+function icsDate(dstr){ const d=parseD(dstr); if(!d)return null;
+  return d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0'); }
+function descargarCalendarioICS(){
+  const list=myProducers().filter(p=>parseD(p.Fecha_Cosecha_Est));
+  if(!list.length){ toast('No hay productores con fecha de cosecha estimada',true); return; }
+  const now=new Date(); const stamp=now.toISOString().replace(/[-:]/g,'').split('.')[0]+'Z';
+  let ics='BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//'+icsEscape(CONFIG.BRAND.name)+'//ES\r\nCALSCALE:GREGORIAN\r\n';
+  list.forEach(p=>{
+    const dt=icsDate(p.Fecha_Cosecha_Est); if(!dt)return;
+    const d=daysBetween(todayISO(),p.Fecha_Cosecha_Est);
+    ics+='BEGIN:VEVENT\r\n';
+    ics+='UID:cosecha-'+esc(p.ID)+'@agrosiembra\r\n';
+    ics+='DTSTAMP:'+stamp+'\r\n';
+    ics+='DTSTART;VALUE=DATE:'+dt+'\r\n';
+    ics+='SUMMARY:'+icsEscape('🌽 Cosecha — '+p.Nombre+(p.Lote?' ('+p.Lote+')':''))+'\r\n';
+    ics+='DESCRIPTION:'+icsEscape('Productor: '+p.Nombre+' · Lote: '+(p.Lote||'—')+' · Tecnico: '+(p.Tecnico_Email||'—')+(d!=null?' · Faltan '+d+' dias al momento de exportar':''))+'\r\n';
+    ics+='BEGIN:VALARM\r\nTRIGGER:-P3D\r\nACTION:DISPLAY\r\nDESCRIPTION:Visitar a '+icsEscape(p.Nombre)+' antes de la cosecha\r\nEND:VALARM\r\n';
+    ics+='BEGIN:VALARM\r\nTRIGGER:-P0D\r\nACTION:DISPLAY\r\nDESCRIPTION:Cosecha estimada hoy — '+icsEscape(p.Nombre)+'\r\nEND:VALARM\r\n';
+    ics+='END:VEVENT\r\n';
+  });
+  ics+='END:VCALENDAR\r\n';
+  const blob=new Blob([ics],{type:'text/calendar;charset=utf-8'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a'); a.href=url; a.download='Calendario_Cosecha.ics'; document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+  logAudit('Descargó calendario de cosecha (.ics)');
+  toast('Calendario descargado — ábrelo para agregarlo a tu app de calendario');
+}
+function pdfCalendario(){ if(!pdfReady())return;
+  const list=myProducers().filter(p=>parseD(p.Fecha_Cosecha_Est))
+    .map(p=>({p,d:daysBetween(todayISO(),p.Fecha_Cosecha_Est)})).sort((a,b)=>(a.d??1e9)-(b.d??1e9));
+  const soon=list.filter(x=>x.d>=0&&x.d<=30).length;
+  const doc=newPdf(); let y=pdfHeader(doc,'Calendario de siembra y cosecha');
+  y=pdfKpis(doc,y,[{lab:'Con fecha de cosecha',val:list.length},{lab:'Cosechan en ≤30 días',val:soon,gold:true},{lab:'Generado',val:new Date().toLocaleDateString('es-VE')}]);
+  y=pdfSection(doc,y,'Ordenado por urgencia — menos días primero');
+  doc.autoTable({startY:y,theme:'striped',headStyles:PHEAD(),bodyStyles:{fontSize:8.5},styles:{cellPadding:4},margin:{left:40,right:40},
+    head:[['Productor','Lote','Siembra','Cosecha est.','Faltan','Tecnico']],
+    body:list.map(({p,d})=>[String(p.Nombre),String(p.Lote||'—'),fmtD(p.Fecha_Siembra),fmtD(p.Fecha_Cosecha_Est),d==null?'—':(d<0?'Vencida':d+' dias'),String(p.Tecnico_Email||'—')]),
+    didParseCell:function(data){ if(data.section==='body'&&data.column.index===4){ const row=list[data.row.index]; if(row&&row.d!=null&&row.d<=15){ data.cell.styles.textColor=row.d<0?[179,38,30]:[196,148,19]; data.cell.styles.fontStyle='bold'; } } }});
+  pdfFooter(doc); doc.save('Calendario_Cosecha.pdf'); logAudit('Descargó PDF del calendario de cosecha');
 }
 
 /* ---------- BITÁCORA ---------- */
@@ -860,6 +909,7 @@ function readMuestras(root){
   return {points,plantasProm:avg('plantas'),comProm:avg('com'),peqProm:avg('peq'),horrasProm:avg('horras'),
     doblesProm:avg('dobles'),triplesProm:avg('triples'),saltosProm:avg('saltos')};
 }
+function calcPesoMazorca(hilerasProm,granosProm,coef){ return num(hilerasProm)*num(granosProm)*num(coef); }
 function readVariante(root){
   const out={};
   ['peq','gde','med'].forEach(cat=>{
@@ -868,7 +918,10 @@ function readVariante(root){
       byI[i]=byI[i]||{}; byI[i][f]=num(inp.value); });
     const points=[1,2,3,4,5,6,7,8].map(i=>({hileras:(byI[i]&&byI[i].hileras)||0,granos:(byI[i]&&byI[i].granos)||0}));
     const filled=points.filter(p=>p.hileras||p.granos); const n=filled.length;
-    out[cat]={points,hilerasProm:n?filled.reduce((s,p)=>s+p.hileras,0)/n:0,granosProm:n?filled.reduce((s,p)=>s+p.granos,0)/n:0};
+    const hilerasProm=n?filled.reduce((s,p)=>s+p.hileras,0)/n:0;
+    const granosProm=n?filled.reduce((s,p)=>s+p.granos,0)/n:0;
+    const coefEl=$('#rCoef'+cat); const coef=coefEl?num(coefEl.value):0;
+    out[cat]={points,hilerasProm,granosProm,coef,pesoCalc:calcPesoMazorca(hilerasProm,granosProm,coef)};
   });
   return out;
 }
@@ -878,11 +931,16 @@ function updateVariantePreview(root){
     root.querySelectorAll(`.vIn[data-cat="${cat}"]`).forEach(inp=>{ const i=inp.getAttribute('data-i'), f=inp.getAttribute('data-f');
       byI[i]=byI[i]||{}; byI[i][f]=num(inp.value); });
     const points=Object.values(byI); const filled=points.filter(p=>p.hileras||p.granos); const n=filled.length;
-    const hilProm=n?filled.reduce((s,p)=>s+(p.hileras||0),0)/n:null;
-    const graProm=n?filled.reduce((s,p)=>s+(p.granos||0),0)/n:null;
-    const elH=$('#v'+cat+'HilProm'), elG=$('#v'+cat+'GraProm');
-    if(elH)elH.textContent=hilProm!=null?fmt(hilProm):'—';
-    if(elG)elG.textContent=graProm!=null?fmt(graProm):'—';
+    const hilProm=n?filled.reduce((s,p)=>s+(p.hileras||0),0)/n:0;
+    const graProm=n?filled.reduce((s,p)=>s+(p.granos||0),0)/n:0;
+    const coefEl=$('#rCoef'+cat); const coef=coefEl?num(coefEl.value):0;
+    const pesoCalc=calcPesoMazorca(hilProm,graProm,coef);
+    const elH=$('#v'+cat+'HilProm'), elG=$('#v'+cat+'GraProm'), elP=$('#v'+cat+'PesoCalc');
+    if(elH)elH.textContent=n?fmt(hilProm):'—';
+    if(elG)elG.textContent=n?fmt(graProm):'—';
+    if(elP)elP.textContent=n?fmt(pesoCalc)+' g':'—';
+    const target=cat==='peq'?'#rPesoPeq':cat==='gde'?'#rPesoGde':'#rPesoMed';
+    const tEl=$(target); if(tEl)tEl.value=n?fmt(pesoCalc):'';
   });
 }
 function updateEstimPreview(){
@@ -913,7 +971,10 @@ function varianteBlock(catKey,label,defaultCoef,coefVal,existCat){
     </div>
     <div class="tbl-wrap"><table class="tbl mini"><thead><tr><th>#</th><th>Hileras</th><th>Granos</th></tr></thead>
     <tbody>${rows}</tbody>
-    <tfoot><tr style="font-weight:700;background:#FAF8F3"><td>Prom.</td><td id="v${catKey}HilProm">—</td><td id="v${catKey}GraProm">—</td></tr></tfoot>
+    <tfoot>
+      <tr style="font-weight:700;background:#FAF8F3"><td>Prom.</td><td id="v${catKey}HilProm">—</td><td id="v${catKey}GraProm">—</td></tr>
+      <tr style="font-weight:700;background:var(--growth);color:#fff"><td colspan="2">Peso calc.</td><td id="v${catKey}PesoCalc">—</td></tr>
+    </tfoot>
     </table></div></div>`;
 }
 function formEstimacion(prodId,estimId){
@@ -955,10 +1016,12 @@ function formEstimacion(prodId,estimId){
     ${varianteBlock('gde','Grande',0.25,existing?existing.Coef_Grande:null,existVariante.gde)}
     ${varianteBlock('med','Mediana',0.55,existing?existing.Coef_Mediana:null,existVariante.med)}
   </div>
-  <div class="grid2" style="margin-top:16px">
-    <div class="field"><label>Peso promedio mazorca pequeña (g)</label><input id="rPesoPeq" type="number" step="0.1" placeholder="Ej: 72.85" value="${existing?existing.Peso_Mazorca_Pequena:''}"></div>
-    <div class="field"><label>Peso promedio mazorca grande (g)</label><input id="rPesoGde" type="number" step="0.1" placeholder="Ej: 117" value="${existing?existing.Peso_Mazorca_Grande:''}"></div>
+  <div class="grid3" style="margin-top:16px">
+    <div class="field"><label>Peso mazorca pequeña (g) <span style="font-weight:400;color:var(--muted)">· calculado</span></label><input id="rPesoPeq" type="number" step="0.1" readonly value="${existing?existing.Peso_Mazorca_Pequena:''}" style="background:#F3F1EA;font-weight:700"></div>
+    <div class="field"><label>Peso mazorca grande (g) <span style="font-weight:400;color:var(--muted)">· calculado</span></label><input id="rPesoGde" type="number" step="0.1" readonly value="${existing?existing.Peso_Mazorca_Grande:''}" style="background:#F3F1EA;font-weight:700"></div>
+    <div class="field"><label>Peso mazorca mediana (g) <span style="font-weight:400;color:var(--muted)">· calculado</span></label><input id="rPesoMed" type="number" step="0.1" readonly value="${existing?existing.Peso_Mazorca_Mediana:''}" style="background:#F3F1EA;font-weight:700"></div>
   </div>
+  <div style="font-size:11.5px;color:var(--muted);margin-top:6px">Peso = Promedio de hileras × Promedio de granos × Coeficiente. Se recalcula solo mientras llenas la variante.</div>
   <div style="font-weight:700;margin:20px 0 4px;font-size:15px">Muestreo de campo — 8 puntos por lote</div>
   <div style="font-size:12.5px;color:var(--muted);margin-bottom:12px">Cuenta y anota lo observado en cada uno de los 8 puntos del lote.</div>
   <div class="estim-grid">${points}</div>
@@ -968,21 +1031,22 @@ function formEstimacion(prodId,estimId){
 }
 async function saveEstimacion(){
   const editId=$('#rSave').getAttribute('data-id');
-  const prod=$('#rProd').value, dist=$('#rDist').value, pesoPeq=$('#rPesoPeq').value, pesoGde=$('#rPesoGde').value;
-  if(!prod||!dist||(!pesoPeq&&!pesoGde)){ toast('Completa productor, distancia entre hileras y peso de mazorca',true); return; }
+  const prod=$('#rProd').value, dist=$('#rDist').value;
   const root=$('#modalRoot');
   const m=readMuestras(root);
   const v=readVariante(root);
+  const pesoPeq=v.peq.pesoCalc, pesoGde=v.gde.pesoCalc, pesoMed=v.med.pesoCalc;
+  if(!prod||!dist||(!pesoPeq&&!pesoGde)){ toast('Completa productor, distancia entre hileras y la variante de mazorca (pequeña o grande)',true); return; }
   const r=calcRendimiento({comProm:m.comProm,peqProm:m.peqProm,pesoPeq,pesoGde,dist,hum:$('#rHum').value});
   const changes={
     Fecha:$('#rFecha').value,ID_Productor:prod,Tecnico_Email:tecOfProducer(prod)||S.user.Email,
     Lote:$('#rLote').value,Distancia_Hileras:num(dist),Humedad_Grano:$('#rHum').value?num($('#rHum').value):null,
-    Peso_Mazorca_Pequena:num(pesoPeq),Peso_Mazorca_Grande:num(pesoGde),
+    Peso_Mazorca_Pequena:pesoPeq,Peso_Mazorca_Grande:pesoGde,Peso_Mazorca_Mediana:pesoMed,
     N_Plantas_Prom:m.plantasProm,Mazorcas_Comerciales_Prom:m.comProm,Mazorcas_Pequenas_Prom:m.peqProm,
     Horras_Prom:m.horrasProm,Dobles_Prom:m.doblesProm,Triples_Prom:m.triplesProm,Saltos_Prom:m.saltosProm,
     Poblacion_Comerciales_Ha:r?r.popCom:null,Poblacion_Pequenas_Ha:r?r.popPeq:null,
     Rendimiento_Humedo_KgHa:r?r.humedo:null,Factor_Correccion:r?r.factorCorr:null,Rendimiento_Seco_KgHa:r?r.seco:null,
-    Coef_Pequena:num($('#rCoefpeq').value),Coef_Grande:num($('#rCoefgde').value),Coef_Mediana:num($('#rCoefmed').value),
+    Coef_Pequena:v.peq.coef,Coef_Grande:v.gde.coef,Coef_Mediana:v.med.coef,
     Muestras_JSON:JSON.stringify(m.points),Variante_JSON:JSON.stringify(v),
     Usuario:S.user.Email};
   if(editId){ await update('estimaciones','ID',editId,changes); toast('Estimación actualizada'); }
@@ -1008,20 +1072,23 @@ function estimDetailModal(id){
     body+=`</tbody></table></div>`;
   }
   body+=`<div style="font-weight:700;margin-bottom:8px">Variante de peso por mazorca</div><div class="grid3" style="margin-bottom:18px">`;
-  [['peq','Pequeña',e.Coef_Pequena],['gde','Grande',e.Coef_Grande],['med','Mediana',e.Coef_Mediana]].forEach(([k,lab,coef])=>{
+  [['peq','Pequeña',e.Coef_Pequena,e.Peso_Mazorca_Pequena],['gde','Grande',e.Coef_Grande,e.Peso_Mazorca_Grande],['med','Mediana',e.Coef_Mediana,e.Peso_Mazorca_Mediana]].forEach(([k,lab,coef,peso])=>{
     const cat=variante[k]||{points:[],hilerasProm:0,granosProm:0};
     body+=`<div class="card" style="padding:12px 14px"><div style="font-weight:700;margin-bottom:6px">${lab}${coef?` <span style="font-weight:400;color:var(--muted);font-size:12px">· coef ${fmt(coef)}</span>`:''}</div>
     <table class="tbl mini"><thead><tr><th>#</th><th>Hil.</th><th>Gr.</th></tr></thead><tbody>
     ${(cat.points||[]).map((pt,i)=>`<tr><td>${i+1}</td><td>${pt.hileras||'—'}</td><td>${pt.granos||'—'}</td></tr>`).join('')}
-    </tbody><tfoot><tr style="font-weight:700"><td>Prom</td><td>${fmt(cat.hilerasProm||0)}</td><td>${fmt(cat.granosProm||0)}</td></tr></tfoot></table></div>`;
+    </tbody><tfoot>
+      <tr style="font-weight:700"><td>Prom</td><td>${fmt(cat.hilerasProm||0)}</td><td>${fmt(cat.granosProm||0)}</td></tr>
+      <tr style="font-weight:700;background:var(--growth);color:#fff"><td colspan="2">Peso calc.</td><td>${peso!=null?fmt(peso)+' g':'—'}</td></tr>
+    </tfoot></table></div>`;
   });
   body+=`</div>`;
   body+=`<div style="font-weight:700;margin-bottom:8px">Cómo se llegó al resultado</div>
   <div class="tbl-wrap"><table class="tbl"><tbody>
     <tr><td>Distancia entre hileras</td><td class="num">${fmt(e.Distancia_Hileras)} m</td></tr>
     <tr><td>Factor de hileras (100 / distancia)</td><td class="num">${r?fmt(r.factorHileras):'—'}</td></tr>
-    <tr><td>Peso mazorca pequeña</td><td class="num">${fmt(e.Peso_Mazorca_Pequena)} g</td></tr>
-    <tr><td>Peso mazorca grande</td><td class="num">${fmt(e.Peso_Mazorca_Grande)} g</td></tr>
+    <tr><td>Peso mazorca pequeña (hileras prom. × granos prom. × coef.)</td><td class="num">${fmt(e.Peso_Mazorca_Pequena)} g</td></tr>
+    <tr><td>Peso mazorca grande (hileras prom. × granos prom. × coef.)</td><td class="num">${fmt(e.Peso_Mazorca_Grande)} g</td></tr>
     <tr><td>Población mazorcas comerciales/ha</td><td class="num">${fmt(e.Poblacion_Comerciales_Ha)}</td></tr>
     <tr><td>Población mazorcas pequeñas/ha</td><td class="num">${fmt(e.Poblacion_Pequenas_Ha)}</td></tr>
     <tr><td>Rendimiento parcial 1 (com. × peso grande)</td><td class="num">${r?fmt(r.parcial1):'—'} kg</td></tr>
@@ -1032,7 +1099,7 @@ function estimDetailModal(id){
     <tr style="font-weight:700;background:#FAF8F3"><td>Rendimiento seco</td><td class="num">${e.Rendimiento_Seco_KgHa!=null?fmt(e.Rendimiento_Seco_KgHa):'—'} kg/ha</td></tr>
   </tbody></table></div>`;
   renderModal({title:'Detalle de la estimación',sub:`${esc(p?p.Nombre:e.ID_Productor)} · ${fmtD(e.Fecha)}`,xl:true,body,
-    footer:`<button class="btn btn-ghost" data-close>Cerrar</button><button class="btn btn-primary" data-edit-estim="${esc(e.ID)}">✎ Modificar</button>`});
+    footer:`<button class="btn btn-ghost" data-close>Cerrar</button><button class="btn btn-ghost" data-print-estim="${esc(e.ID)}">🖨️ Imprimir</button><button class="btn btn-primary" data-edit-estim="${esc(e.ID)}">✎ Modificar</button>`});
 }
 function viewEstimaciones(){
   const list=(isAdmin()?S.DB.estimaciones:S.DB.estimaciones.filter(e=>sameUser(e.Tecnico_Email,S.user.Email)))
@@ -1045,7 +1112,7 @@ function viewEstimaciones(){
     <div class="kpi gold"><div class="lab">Rendimiento seco promedio</div><div class="val">${fmt(prom)} <small>kg/ha</small></div></div>
     <div class="kpi info"><div class="lab">Mejor rendimiento registrado</div><div class="val">${fmt(max)} <small>kg/ha</small></div></div>
   </div>`;
-  html+=`<div class="toolbar"><div class="spacer"></div><button class="btn btn-gold btn-sm" data-new-estim="">＋ Nueva estimación</button></div>`;
+  html+=`<div class="toolbar"><div class="spacer"></div><button class="btn btn-ghost btn-sm" data-print-estim-general>🖨️ Imprimir reporte general</button><button class="btn btn-gold btn-sm" data-new-estim="">＋ Nueva estimación</button></div>`;
   html+=`<div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Productor</th><th>Lote</th><th>Dist. hileras</th><th>%Hum</th><th class="num">Húmedo kg/ha</th><th class="num">Seco kg/ha</th>${isAdmin()?'<th>Técnico</th>':''}<th></th></tr></thead><tbody>`;
   list.slice(0,300).forEach(e=>{ const p=producerById(e.ID_Productor);
     html+=`<tr><td>${fmtD(e.Fecha)}</td><td><b>${esc(p?p.Nombre:e.ID_Productor)}</b></td><td>${esc(e.Lote||p?.Lote||'—')}</td>
@@ -1165,15 +1232,58 @@ function viewInsumos(){
 /* ---------- USUARIOS (admin) ---------- */
 function viewUsuarios(){
   let html=`<div class="card"><div class="card-h"><h3>Usuarios del sistema</h3><div class="spacer"></div><span class="chip green"><span class="dot"></span>${onlineTecnicos().length} en línea</span></div><div class="tbl-wrap"><table class="tbl">
-    <thead><tr><th>Estado</th><th>Usuario</th><th>Nombre</th><th>Rol</th><th class="num">Productores</th><th>Última conexión</th></tr></thead><tbody>`;
+    <thead><tr><th>Estado</th><th></th><th>Usuario</th><th>Nombre</th><th>Rol</th><th class="num">Productores</th><th>Última conexión</th><th></th></tr></thead><tbody>`;
   S.DB.usuarios.forEach(u=>{ const n=S.DB.productores.filter(p=>sameUser(p.Tecnico_Email,u.Email)).length;
     html+=`<tr><td>${presenceDot(u)} ${isOnline(u)?'<span style="color:var(--ok);font-weight:600;font-size:12.5px">En línea</span>':'<span style="color:var(--faint);font-size:12.5px">Offline</span>'}</td>
+      <td>${avatarHtml(u,30)}</td>
       <td><b>${esc(u.Email)}</b></td><td>${esc(u.Nombre)}</td><td><span class="chip ${u.Rol==='Admin'?'info':'green'}">${esc(u.Rol)}</span></td>
-      <td class="num">${u.Rol==='Tecnico'?n:'—'}</td><td style="font-size:12.5px;color:var(--muted)">${lastSeen(u)?sinceText(u):'—'}</td></tr>`; });
+      <td class="num">${u.Rol==='Tecnico'?n:'—'}</td><td style="font-size:12.5px;color:var(--muted)">${lastSeen(u)?sinceText(u):'—'}</td>
+      <td>${isAdmin()||sameUser(u.Email,S.user.Email)?`<button class="btn btn-ghost btn-sm" data-edit-foto="${esc(u.Email)}">📷 Foto</button>`:''}</td></tr>`; });
   html+=`</tbody></table></div></div>`;
   return html;
 }
 
+function formUsuarioFoto(email){
+  const u=S.DB.usuarios.find(x=>sameUser(x.Email,email)); if(!u)return;
+  const body=`<div style="display:flex;flex-direction:column;align-items:center;gap:16px;padding:8px 0">
+    <div id="fotoPreviewWrap">${avatarHtml(u,120)}</div>
+    <div style="font-weight:700;font-size:15px">${esc(u.Nombre)}</div>
+    <div style="font-size:12.5px;color:var(--muted)">${esc(u.Email)}</div>
+    <input id="fotoFile" type="file" accept="image/*" style="max-width:280px">
+    <div style="font-size:11.5px;color:var(--muted);text-align:center;max-width:320px">La foto se recorta y comprime automáticamente a un tamaño pequeño para no ocupar espacio.</div>
+    <input type="hidden" id="fotoData" value="${u.Foto?esc(u.Foto):''}">
+  </div>`;
+  renderModal({title:'Foto de perfil',body,
+    footer:`<button class="btn btn-ghost" data-close>Cancelar</button>${u.Foto?'<button class="btn btn-ghost" id="fotoRemove" style="color:#B3261E">Quitar foto</button>':''}<button class="btn btn-gold" id="fotoSave" data-email="${esc(u.Email)}">Guardar foto</button>`});
+}
+function resizeImageFile(file,size){
+  return new Promise((resolve,reject)=>{
+    const img=new Image(); const reader=new FileReader();
+    reader.onload=ev=>{ img.onload=()=>{
+      const canvas=document.createElement('canvas'); canvas.width=size; canvas.height=size;
+      const ctx=canvas.getContext('2d');
+      const min=Math.min(img.width,img.height);
+      const sx=(img.width-min)/2, sy=(img.height-min)/2;
+      ctx.drawImage(img,sx,sy,min,min,0,0,size,size);
+      resolve(canvas.toDataURL('image/jpeg',0.82));
+    }; img.onerror=reject; img.src=ev.target.result; };
+    reader.onerror=reject; reader.readAsDataURL(file);
+  });
+}
+async function saveFoto(){
+  const email=$('#fotoSave').getAttribute('data-email');
+  const dataUrl=$('#fotoData').value;
+  if(!dataUrl){ toast('Selecciona una imagen primero',true); return; }
+  await update('usuarios','Email',email,{Foto:dataUrl});
+  if(sameUser(S.user.Email,email)){ S.user.Foto=dataUrl; $('#uAvatar').innerHTML=avatarHtml(S.user,34); }
+  closeModal(); toast('Foto de perfil actualizada'); renderView();
+}
+async function removeFoto(){
+  const email=$('#fotoSave').getAttribute('data-email');
+  await update('usuarios','Email',email,{Foto:''});
+  if(sameUser(S.user.Email,email)){ S.user.Foto=''; $('#uAvatar').innerHTML=avatarHtml(S.user,34); }
+  closeModal(); toast('Foto eliminada'); renderView();
+}
 /* ---------- AUDITORÍA (admin) ---------- */
 function viewAuditoria(){
   const list=S.DB.auditoria.slice().reverse().slice(0,150);
@@ -1258,6 +1368,10 @@ function wireView(){
   $('#view').querySelectorAll('[data-new-entrega]').forEach(e=>e.onclick=()=>formEntrega(e.getAttribute('data-new-entrega')||''));
   $('#view').querySelectorAll('[data-new-estim]').forEach(e=>e.onclick=()=>formEstimacion(e.getAttribute('data-new-estim')||''));
   $('#view').querySelectorAll('[data-view-estim]').forEach(e=>e.onclick=()=>estimDetailModal(e.getAttribute('data-view-estim')));
+  $('#view').querySelectorAll('[data-print-estim-general]').forEach(e=>e.onclick=()=>pdfEstimacionesGeneral());
+  $('#view').querySelectorAll('[data-edit-foto]').forEach(e=>e.onclick=()=>formUsuarioFoto(e.getAttribute('data-edit-foto')));
+  $('#view').querySelectorAll('[data-ics-calendario]').forEach(e=>e.onclick=()=>descargarCalendarioICS());
+  $('#view').querySelectorAll('[data-print-calendario]').forEach(e=>e.onclick=()=>pdfCalendario());
   $('#view').querySelectorAll('[data-pdf-prod]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();pdfProducer(e.getAttribute('data-pdf-prod'));});
   $('#view').querySelectorAll('[data-pdf-tec]').forEach(e=>e.onclick=()=>pdfTecnico(e.getAttribute('data-pdf-tec')));
   $('#view').querySelectorAll('[data-pdf-project]').forEach(e=>e.onclick=()=>pdfProject());
@@ -1285,11 +1399,21 @@ function wireModal(){
   root.querySelectorAll('[data-new-estim]').forEach(e=>e.onclick=()=>formEstimacion(e.getAttribute('data-new-estim')));
   root.querySelectorAll('[data-view-estim]').forEach(e=>e.onclick=()=>estimDetailModal(e.getAttribute('data-view-estim')));
   root.querySelectorAll('[data-edit-estim]').forEach(e=>e.onclick=()=>formEstimacion(null,e.getAttribute('data-edit-estim')));
+  root.querySelectorAll('[data-print-estim]').forEach(e=>e.onclick=()=>pdfEstimacionDetalle(e.getAttribute('data-print-estim')));
   root.querySelectorAll('[data-pdf-prod]').forEach(e=>e.onclick=()=>pdfProducer(e.getAttribute('data-pdf-prod')));
   $('#eSave') && ($('#eSave').onclick=saveEntrega);
   $('#bSave') && ($('#bSave').onclick=saveBitacora);
   $('#pSave') && ($('#pSave').onclick=saveProductor);
   $('#rSave') && ($('#rSave').onclick=saveEstimacion);
+  $('#fotoSave') && ($('#fotoSave').onclick=saveFoto);
+  $('#fotoRemove') && ($('#fotoRemove').onclick=removeFoto);
+  $('#fotoFile') && ($('#fotoFile').onchange=async ev=>{
+    const file=ev.target.files[0]; if(!file)return;
+    try{ const dataUrl=await resizeImageFile(file,240);
+      $('#fotoData').value=dataUrl;
+      $('#fotoPreviewWrap').innerHTML=`<img src="${dataUrl}" style="width:120px;height:120px;border-radius:31px;object-fit:cover">`;
+    }catch(err){ toast('No se pudo procesar la imagen',true); }
+  });
   if($('#rPreview')){
     root.querySelectorAll('#rDist,#rHum,#rPesoPeq,#rPesoGde,.mIn,.vIn').forEach(inp=>inp.oninput=updateEstimPreview);
     updateEstimPreview();
@@ -1369,7 +1493,7 @@ function doLogin(){
 }
 function startApp(){
   $('#login').style.display='none'; $('#app').style.display='block';
-  $('#uAvatar').textContent=initials(S.user.Nombre);
+  $('#uAvatar').innerHTML=avatarHtml(S.user,34);
   $('#uName').innerHTML=esc(S.user.Nombre)+' <span class="pdot on side-dot" title="En línea"></span>';
   $('#uRole').textContent=S.user.Rol+(S.online?'':' · demo');
   $('#modeFlag').innerHTML = S.online?'' : '<span class="demo-flag">● Modo demo (sin guardar en Sheets)</span>';
@@ -1501,6 +1625,62 @@ function pdfTecnico(email){ if(!pdfReady())return;
   pdfFooter(doc); doc.save('Reporte_Tecnico_'+String(t.Nombre).replace(/[^\w]+/g,'_')+'.pdf'); logAudit('Descargó PDF de técnico '+t.Nombre);
 }
 
+function pdfEstimacionDetalle(id){ if(!pdfReady())return;
+  const e=S.DB.estimaciones.find(x=>String(x.ID)===String(id)); if(!e)return;
+  const p=producerById(e.ID_Productor);
+  let points=[]; try{points=JSON.parse(e.Muestras_JSON||'[]');}catch(err){}
+  let variante={}; try{variante=JSON.parse(e.Variante_JSON||'{}');}catch(err){}
+  const r=calcRendimiento({comProm:e.Mazorcas_Comerciales_Prom,peqProm:e.Mazorcas_Pequenas_Prom,pesoPeq:e.Peso_Mazorca_Pequena,pesoGde:e.Peso_Mazorca_Grande,dist:e.Distancia_Hileras,hum:e.Humedad_Grano});
+  const doc=newPdf(); let y=pdfHeader(doc,'Estimación de rendimiento');
+  doc.setFont('helvetica','bold'); doc.setFontSize(16); doc.setTextColor(24,42,33); doc.text(String(p?p.Nombre:e.ID_Productor),40,y);
+  doc.setFont('helvetica','normal'); doc.setFontSize(9.5); doc.setTextColor(120,120,120);
+  doc.text(`${e.Lote||'—'}   ·   ${fmtD(e.Fecha)}   ·   Tecnico: ${e.Tecnico_Email||'—'}`,40,y+15); y+=34;
+  y=pdfKpis(doc,y,[{lab:'Húmedo Kg/Ha',val:fmt(e.Rendimiento_Humedo_KgHa)},{lab:'Seco Kg/Ha',val:e.Rendimiento_Seco_KgHa!=null?fmt(e.Rendimiento_Seco_KgHa):'—',gold:true},{lab:'Dist. hileras',val:fmt(e.Distancia_Hileras)+' m'},{lab:'% Humedad',val:e.Humedad_Grano!=null?fmt(e.Humedad_Grano)+'%':'—'}]);
+  if(points.length){
+    y=pdfSection(doc,y,'Muestreo de campo (8 puntos)');
+    doc.autoTable({startY:y,theme:'striped',headStyles:PHEAD(),bodyStyles:{fontSize:8},styles:{cellPadding:4},margin:{left:40,right:40},
+      head:[['Punto','N Plantas','Mazorcas com.','Mazorcas peq.','Horras','Dobles','Triples','Saltos']],
+      body:points.map((pt,i)=>['#'+(i+1),fmt(pt.plantas),fmt(pt.com),fmt(pt.peq),fmt(pt.horras),fmt(pt.dobles),fmt(pt.triples),fmt(pt.saltos)]),
+      foot:[['Prom.',fmt(e.N_Plantas_Prom),fmt(e.Mazorcas_Comerciales_Prom),fmt(e.Mazorcas_Pequenas_Prom),fmt(e.Horras_Prom),fmt(e.Dobles_Prom),fmt(e.Triples_Prom),fmt(e.Saltos_Prom)]],footStyles:PFOOT()});
+    y=doc.lastAutoTable.finalY+18;
+  }
+  y=pdfSection(doc,y,'Variante de peso por mazorca');
+  const catRows=[['peq','Pequeña',e.Coef_Pequena,e.Peso_Mazorca_Pequena],['gde','Grande',e.Coef_Grande,e.Peso_Mazorca_Grande],['med','Mediana',e.Coef_Mediana,e.Peso_Mazorca_Mediana]]
+    .map(([k,lab,coef,peso])=>{ const cat=variante[k]||{}; return [lab,coef!=null?fmt(coef):'—',cat.hilerasProm?fmt(cat.hilerasProm):'—',cat.granosProm?fmt(cat.granosProm):'—',peso!=null?fmt(peso)+' g':'—']; });
+  doc.autoTable({startY:y,theme:'grid',headStyles:PHEAD(),bodyStyles:{fontSize:9},styles:{cellPadding:5},margin:{left:40,right:40},
+    head:[['Categoria','Coeficiente','Prom. hileras','Prom. granos','Peso calculado']],body:catRows});
+  y=doc.lastAutoTable.finalY+18;
+  y=pdfSection(doc,y,'Como se llego al resultado');
+  doc.autoTable({startY:y,theme:'plain',styles:{fontSize:9,cellPadding:4},margin:{left:40,right:40},
+    columnStyles:{0:{cellWidth:280},1:{fontStyle:'bold',halign:'right'}},
+    body:[
+      ['Factor de hileras (100 / distancia)',r?fmt(r.factorHileras):'—'],
+      ['Poblacion mazorcas comerciales/ha',fmt(e.Poblacion_Comerciales_Ha)],
+      ['Poblacion mazorcas pequenas/ha',fmt(e.Poblacion_Pequenas_Ha)],
+      ['Rendimiento parcial 1 (com. x peso grande)',r?fmt(r.parcial1)+' kg':'—'],
+      ['Rendimiento parcial 2 (peq. x peso pequena)',r?fmt(r.parcial2)+' kg':'—'],
+      ['Rendimiento humedo',fmt(e.Rendimiento_Humedo_KgHa)+' kg/ha'],
+      ['Factor de correccion ((100-%hum)/88)',e.Factor_Correccion!=null?fmt(e.Factor_Correccion):'—'],
+      ['Rendimiento seco',(e.Rendimiento_Seco_KgHa!=null?fmt(e.Rendimiento_Seco_KgHa):'—')+' kg/ha']]});
+  pdfFooter(doc); doc.save('Estimacion_'+String(p?p.Nombre:e.ID_Productor).replace(/[^\w]+/g,'_')+'_'+String(e.Fecha||'').slice(0,10)+'.pdf');
+  logAudit('Descargó PDF de estimación '+(p?p.Nombre:e.ID_Productor));
+}
+function pdfEstimacionesGeneral(){ if(!pdfReady())return;
+  const list=(isAdmin()?S.DB.estimaciones:S.DB.estimaciones.filter(e=>sameUser(e.Tecnico_Email,S.user.Email)))
+    .slice().sort((a,b)=>(parseD(b.Fecha)||0)-(parseD(a.Fecha)||0));
+  const secos=list.filter(e=>e.Rendimiento_Seco_KgHa!=null).map(e=>num(e.Rendimiento_Seco_KgHa));
+  const prom=secos.length?secos.reduce((s,v)=>s+v,0)/secos.length:0;
+  const max=secos.length?Math.max(...secos):0;
+  const doc=newPdf(); let y=pdfHeader(doc,'Reporte general — Estimación de rendimiento');
+  y=pdfKpis(doc,y,[{lab:'Estimaciones',val:list.length},{lab:'Seco promedio',val:fmt(prom)+' kg/ha',gold:true},{lab:'Mejor rendimiento',val:fmt(max)+' kg/ha'}]);
+  y=pdfSection(doc,y,'Detalle de estimaciones');
+  doc.autoTable({startY:y,theme:'striped',headStyles:PHEAD(),bodyStyles:{fontSize:8},styles:{cellPadding:4},margin:{left:40,right:40},
+    head:[['Fecha','Productor','Lote','Dist.','%Hum','Humedo Kg/Ha','Seco Kg/Ha','Tecnico']],
+    body:list.map(e=>{ const p=producerById(e.ID_Productor);
+      return [fmtD(e.Fecha),String(p?p.Nombre:e.ID_Productor),String(e.Lote||p?.Lote||'—'),fmt(e.Distancia_Hileras)+' m',
+        e.Humedad_Grano!=null?fmt(e.Humedad_Grano)+'%':'—',fmt(e.Rendimiento_Humedo_KgHa),e.Rendimiento_Seco_KgHa!=null?fmt(e.Rendimiento_Seco_KgHa):'—',String(e.Tecnico_Email||'—')]; })});
+  pdfFooter(doc); doc.save('Reporte_General_Estimaciones.pdf'); logAudit('Descargó PDF general de estimaciones');
+}
 function pdfProject(){ if(!pdfReady())return;
   const doc=newPdf(); let y=pdfHeader(doc,'Reporte general del proyecto');
   const glob=statsFor(S.DB.productores);
